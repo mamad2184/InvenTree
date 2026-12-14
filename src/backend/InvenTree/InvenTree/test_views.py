@@ -11,6 +11,7 @@ from django.urls import reverse
 from oauth2_provider.models import AccessToken, Application
 
 from InvenTree.unit_test import InvenTreeTestCase
+from users.models import ApiToken
 
 
 class ViewTests(InvenTreeTestCase):
@@ -18,10 +19,6 @@ class ViewTests(InvenTreeTestCase):
 
     username = 'test_user'
     password = 'test_pass'
-
-    @override_settings(
-        SITE_URL='http://testserver', CSRF_TRUSTED_ORIGINS=['http://testserver']
-    )
 
     def test_auth_request_accepts_oauth_read_scope(self):
         """The media auth subrequest accepts OAuth tokens with the global read scope."""
@@ -75,6 +72,29 @@ class ViewTests(InvenTreeTestCase):
         )
         self.assertEqual(response.status_code, 403)
 
+        # Existing InvenTree API tokens must continue to access protected media.
+        api_token = ApiToken.objects.create(user=self.user, name='Media test token')
+        response = self.client.get(
+            reverse('auth-check'),
+            HTTP_AUTHORIZATION=f'Token {api_token.token}',
+        )
+        self.assertEqual(response.status_code, 200)
+
+        # Unknown and revoked InvenTree API tokens must be rejected.
+        response = self.client.get(
+            reverse('auth-check'),
+            HTTP_AUTHORIZATION='Token invalid-api-token',
+        )
+        self.assertEqual(response.status_code, 403)
+
+        api_token.revoked = True
+        api_token.save(update_fields=['revoked'])
+        response = self.client.get(
+            reverse('auth-check'),
+            HTTP_AUTHORIZATION=f'Token {api_token.token}',
+        )
+        self.assertEqual(response.status_code, 403)
+
         # Inactive users must not retain media access through OAuth.
         inactive_user = type(self.user).objects.create_user(
             username='inactive-oauth-user', password='password', is_active=False
@@ -86,6 +106,9 @@ class ViewTests(InvenTreeTestCase):
         )
         self.assertEqual(response.status_code, 403)
 
+    @override_settings(
+        SITE_URL='http://testserver', CSRF_TRUSTED_ORIGINS=['http://testserver']
+    )
     def test_api_doc(self):
         """Test that the api-doc view renders a usable Redoc page.
 
