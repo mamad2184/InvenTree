@@ -107,6 +107,7 @@ paths_own_security = [
     '/anymail/',  # Mails - webhooks etc
     '/accounts/',  # allauth account management - has its own auth model
     '/scim/',  # SCIM provisioning endpoint - authenticated via its own bearer secret
+    reverse('auth-check'),  # The endpoint validates session, API, and OAuth credentials itself
     '/assets/',  # Web assets - only used for testing, no security model needed
     '/.well-known/',
     ensure_slashes(

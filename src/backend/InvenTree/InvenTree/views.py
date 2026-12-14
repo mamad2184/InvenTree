@@ -10,6 +10,8 @@ from django.conf import settings
 from django.http import HttpResponse
 from django.views.generic import RedirectView
 
+from oauth2_provider.models import AccessToken
+
 from InvenTree.helpers import pui_url
 
 
@@ -36,17 +38,36 @@ class AccountLoginRedirectView(RedirectView):
 
 
 def auth_request(request):
-    """Simple 'auth' endpoint used to determine if the user is authenticated.
+    """Authenticate requests made by the reverse proxy for protected media."""
+    if request.user.is_authenticated and request.user.is_active:
+        return HttpResponse(status=200)
 
-    Useful for (for example) redirecting authentication requests through django's permission framework.
-    """
+    # Preserve support for InvenTree API tokens on this endpoint. The auth-check
+    # path bypasses AuthRequiredMiddleware so OAuth tokens can be checked here.
+    from InvenTree.middleware import get_api_token, get_token_from_request
+
+    if token := get_api_token(request):
+        if token.user.is_active:
+            return HttpResponse(status=200)
+
+    raw_token = get_token_from_request(request)
+    auth_header = request.headers.get('Authorization', '').split()
     if (
-        not request.user
-        or not request.user.is_authenticated
-        or not request.user.is_active
+        raw_token
+        and len(auth_header) == 2
+        and auth_header[0].lower() == 'bearer'
     ):
-        # This is very unlikely to be reached, as the middleware stack should intercept unauthenticated requests
-        return HttpResponse(status=403)  # pragma: no cover
+        access_token = (
+            AccessToken.objects.select_related('user')
+            .filter(token=raw_token)
+            .first()
+        )
+        if (
+            access_token
+            and access_token.user
+            and access_token.user.is_active
+            and access_token.is_valid(scopes=['g:read'])
+        ):
+            return HttpResponse(status=200)
 
-    # User is authenticated and active
-    return HttpResponse(status=200)
+    return HttpResponse(status=403)

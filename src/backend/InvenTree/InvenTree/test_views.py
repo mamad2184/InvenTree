@@ -2,9 +2,13 @@
 
 import os
 import re
+from datetime import timedelta
 
 from django.test import override_settings
+from django.utils import timezone
 from django.urls import reverse
+
+from oauth2_provider.models import AccessToken, Application
 
 from InvenTree.unit_test import InvenTreeTestCase
 
@@ -18,6 +22,70 @@ class ViewTests(InvenTreeTestCase):
     @override_settings(
         SITE_URL='http://testserver', CSRF_TRUSTED_ORIGINS=['http://testserver']
     )
+
+    def test_auth_request_accepts_oauth_read_scope(self):
+        """The media auth subrequest accepts OAuth tokens with the global read scope."""
+        application = Application.objects.create(
+            name='Media test application',
+            client_type=Application.CLIENT_CONFIDENTIAL,
+            authorization_grant_type=Application.GRANT_AUTHORIZATION_CODE,
+        )
+
+        def make_token(scope, user=None, token_value='media-oauth-token'):
+            return AccessToken.objects.create(
+                user=user or self.user,
+                application=application,
+                token=token_value,
+                expires=timezone.now() + timedelta(hours=1),
+                scope=scope,
+            )
+
+        self.client.logout()
+
+        # OAuth tokens without the required scope must not access media.
+        make_token('openid', token_value='media-no-scope')
+        response = self.client.get(
+            reverse('auth-check'),
+            HTTP_AUTHORIZATION='Bearer media-no-scope',
+        )
+        self.assertEqual(response.status_code, 403)
+
+        # The global read scope grants access to protected media.
+        make_token('openid g:read', token_value='media-read-scope')
+        response = self.client.get(
+            reverse('auth-check'),
+            HTTP_AUTHORIZATION='Bearer media-read-scope',
+        )
+        self.assertEqual(response.status_code, 200)
+
+        # Expired and unknown OAuth tokens must be rejected.
+        make_token('openid g:read', token_value='media-invalid-token')
+        AccessToken.objects.filter(token='media-invalid-token').update(
+            expires=timezone.now() - timedelta(hours=1)
+        )
+        response = self.client.get(
+            reverse('auth-check'),
+            HTTP_AUTHORIZATION='Bearer media-invalid-token',
+        )
+        self.assertEqual(response.status_code, 403)
+
+        response = self.client.get(
+            reverse('auth-check'),
+            HTTP_AUTHORIZATION='Bearer unknown-oauth-token',
+        )
+        self.assertEqual(response.status_code, 403)
+
+        # Inactive users must not retain media access through OAuth.
+        inactive_user = type(self.user).objects.create_user(
+            username='inactive-oauth-user', password='password', is_active=False
+        )
+        make_token('openid g:read', user=inactive_user, token_value='media-inactive-user')
+        response = self.client.get(
+            reverse('auth-check'),
+            HTTP_AUTHORIZATION='Bearer media-inactive-user',
+        )
+        self.assertEqual(response.status_code, 403)
+
     def test_api_doc(self):
         """Test that the api-doc view renders a usable Redoc page.
 
