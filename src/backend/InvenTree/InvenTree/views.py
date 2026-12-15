@@ -52,22 +52,20 @@ def auth_request(request):
 
     raw_token = get_token_from_request(request)
     auth_header = request.headers.get('Authorization', '').split()
-    if (
-        raw_token
-        and len(auth_header) == 2
-        and auth_header[0].lower() == 'bearer'
-    ):
+    if raw_token and len(auth_header) == 2 and auth_header[0].lower() == 'bearer':
         access_token = (
-            AccessToken.objects.select_related('user')
-            .filter(token=raw_token)
-            .first()
+            AccessToken.objects.select_related('user').filter(token=raw_token).first()
         )
-        if (
-            access_token
-            and access_token.user
-            and access_token.user.is_active
-            and access_token.is_valid(scopes=['g:read'])
-        ):
-            return HttpResponse(status=200)
+        if access_token and access_token.is_valid():
+            # A valid OAuth token without the required scope (or for an inactive
+            # user) is authenticated but not authorized to access protected media.
+            if (
+                access_token.user
+                and access_token.user.is_active
+                and access_token.is_valid(scopes=['g:read'])
+            ):
+                return HttpResponse(status=200)
+            return HttpResponse(status=403)
 
-    return HttpResponse(status=403)
+    # Missing, unknown, expired, or invalid credentials are unauthenticated.
+    return HttpResponse(status=401)

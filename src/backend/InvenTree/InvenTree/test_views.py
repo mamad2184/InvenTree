@@ -5,8 +5,8 @@ import re
 from datetime import timedelta
 
 from django.test import override_settings
-from django.utils import timezone
 from django.urls import reverse
+from django.utils import timezone
 
 from oauth2_provider.models import AccessToken, Application
 
@@ -42,16 +42,14 @@ class ViewTests(InvenTreeTestCase):
         # OAuth tokens without the required scope must not access media.
         make_token('openid', token_value='media-no-scope')
         response = self.client.get(
-            reverse('auth-check'),
-            HTTP_AUTHORIZATION='Bearer media-no-scope',
+            reverse('auth-check'), HTTP_AUTHORIZATION='Bearer media-no-scope'
         )
         self.assertEqual(response.status_code, 403)
 
         # The global read scope grants access to protected media.
         make_token('openid g:read', token_value='media-read-scope')
         response = self.client.get(
-            reverse('auth-check'),
-            HTTP_AUTHORIZATION='Bearer media-read-scope',
+            reverse('auth-check'), HTTP_AUTHORIZATION='Bearer media-read-scope'
         )
         self.assertEqual(response.status_code, 200)
 
@@ -61,48 +59,44 @@ class ViewTests(InvenTreeTestCase):
             expires=timezone.now() - timedelta(hours=1)
         )
         response = self.client.get(
-            reverse('auth-check'),
-            HTTP_AUTHORIZATION='Bearer media-invalid-token',
+            reverse('auth-check'), HTTP_AUTHORIZATION='Bearer media-invalid-token'
         )
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 401)
 
         response = self.client.get(
-            reverse('auth-check'),
-            HTTP_AUTHORIZATION='Bearer unknown-oauth-token',
+            reverse('auth-check'), HTTP_AUTHORIZATION='Bearer unknown-oauth-token'
         )
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 401)
 
         # Existing InvenTree API tokens must continue to access protected media.
         api_token = ApiToken.objects.create(user=self.user, name='Media test token')
         response = self.client.get(
-            reverse('auth-check'),
-            HTTP_AUTHORIZATION=f'Token {api_token.token}',
+            reverse('auth-check'), HTTP_AUTHORIZATION=f'Token {api_token.token}'
         )
         self.assertEqual(response.status_code, 200)
 
         # Unknown and revoked InvenTree API tokens must be rejected.
         response = self.client.get(
-            reverse('auth-check'),
-            HTTP_AUTHORIZATION='Token invalid-api-token',
+            reverse('auth-check'), HTTP_AUTHORIZATION='Token invalid-api-token'
         )
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 401)
 
         api_token.revoked = True
         api_token.save(update_fields=['revoked'])
         response = self.client.get(
-            reverse('auth-check'),
-            HTTP_AUTHORIZATION=f'Token {api_token.token}',
+            reverse('auth-check'), HTTP_AUTHORIZATION=f'Token {api_token.token}'
         )
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 401)
 
         # Inactive users must not retain media access through OAuth.
         inactive_user = type(self.user).objects.create_user(
             username='inactive-oauth-user', password='password', is_active=False
         )
-        make_token('openid g:read', user=inactive_user, token_value='media-inactive-user')
+        make_token(
+            'openid g:read', user=inactive_user, token_value='media-inactive-user'
+        )
         response = self.client.get(
-            reverse('auth-check'),
-            HTTP_AUTHORIZATION='Bearer media-inactive-user',
+            reverse('auth-check'), HTTP_AUTHORIZATION='Bearer media-inactive-user'
         )
         self.assertEqual(response.status_code, 403)
 
